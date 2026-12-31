@@ -13,6 +13,16 @@ pipeline {
                 sh 'docker compose -p microfin build'
             }
         }
+        stage('Push') {
+            steps {
+                sh '''
+                  for app in backend frontend; do
+                    docker tag microfin-$app localhost:5000/microfin-$app:$BUILD_NUMBER
+                    docker push localhost:5000/microfin-$app:$BUILD_NUMBER
+                  done
+                '''
+            }
+        }
         stage('Deploy') {
             steps {
                 sh 'docker compose -p microfin up -d'
