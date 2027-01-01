@@ -106,5 +106,15 @@ def dashboard_summary(db: Session = Depends(get_db)):
         "active_loans": active_loans,
         "outstanding_amount": float(outstanding_amount),
         "overdue_amount": float(overdue_total(db)),
-        "collections_today": float(collections_today)
+        "collections_today": float(collections_today),
+                "total_disbursed": float(
+            db.query(func.coalesce(func.sum(Loan.principal_amount), 0))
+            .filter(Loan.status.in_(["active", "overdue", "closed"]))
+            .scalar()
+        ),
+        "repaid_principal": float(
+            db.query(func.coalesce(func.sum(Repayment.principal_amount), 0))
+            .filter(Repayment.status == "paid")
+            .scalar()
+        ),
     }
