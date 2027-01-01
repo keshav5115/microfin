@@ -1,6 +1,17 @@
+def deploy(String ns) {
+    sh """
+        sed -i 's/newTag: "[^"]*"/newTag: "${env.BUILD_NUMBER}"/' k8s/overlays/${ns}/kustomization.yaml
+        kubectl create namespace ${ns} --dry-run=client -o yaml | kubectl apply -f -
+        kubectl apply -k k8s/overlays/${ns}
+        kubectl rollout status deployment/backend -n ${ns} --timeout=180s
+        kubectl rollout status deployment/frontend -n ${ns} --timeout=180s
+    """
+}
+
 pipeline {
     agent any
     triggers { pollSCM('H/2 * * * *') }
+    options { disableConcurrentBuilds() }
     environment { KUBECONFIG = '/var/jenkins_home/kubeconfig' }
 
     stages {
@@ -22,17 +33,24 @@ pipeline {
                 sh 'docker push localhost:5001/microfin-frontend:$BUILD_NUMBER'
             }
         }
-        stage('Deploy') {
+        stage('Deploy dev') {
             steps {
                 sh 'docker compose -p microfin up -d'
-                sh 'sed "s/:v1/:$BUILD_NUMBER/" k8s/microfin.yaml | kubectl apply -f -'
+                script { deploy('dev') }
             }
         }
-        stage('Health check') {
+        stage('Deploy preprod') {
+            steps { script { deploy('preprod') } }
+        }
+        stage('Approve prod') {
             steps {
-                sh 'kubectl rollout status deployment/backend --timeout=180s'
-                sh 'kubectl rollout status deployment/frontend --timeout=180s'
+                timeout(time: 30, unit: 'MINUTES') {
+                    input message: "Deploy build ${env.BUILD_NUMBER} to prod?", ok: 'Deploy'
+                }
             }
+        }
+        stage('Deploy prod') {
+            steps { script { deploy('prod') } }
         }
     }
 }

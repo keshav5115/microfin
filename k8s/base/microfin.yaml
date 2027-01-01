@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: Secret
+metadata: {name: db-secret}
+stringData:
+  POSTGRES_PASSWORD: microfin_dev_password
+  DATABASE_URL: postgresql+psycopg://microfin_user:microfin_dev_password@postgres:5432/microfin_db
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: postgres-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17
+          env:
+            - {name: POSTGRES_DB, value: microfin_db}
+            - {name: POSTGRES_USER, value: microfin_user}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: db-secret, key: POSTGRES_PASSWORD}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: backend}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: backend}}
+  template:
+    metadata: {labels: {app: backend}}
+    spec:
+      containers:
+        - name: backend
+          image: microfin-registry:5000/microfin-backend:v1
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: db-secret, key: DATABASE_URL}}
+            - {name: TZ, value: Asia/Kolkata}
+          readinessProbe:
+            httpGet: {path: /health/database, port: 8000}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend}
+spec:
+  selector: {app: backend}
+  ports: [{port: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: frontend}
+spec:
+  selector: {matchLabels: {app: frontend}}
+  template:
+    metadata: {labels: {app: frontend}}
+    spec:
+      containers:
+        - name: frontend
+          image: microfin-registry:5000/microfin-frontend:v1
+---
+apiVersion: v1
+kind: Service
+metadata: {name: frontend}
+spec:
+  selector: {app: frontend}
+  ports: [{port: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: microfin}
+spec:
+  rules:
+    - http:
+        paths:
+          - {path: /api, pathType: Prefix, backend: {service: {name: backend, port: {number: 8000}}}}
+          - {path: /, pathType: Prefix, backend: {service: {name: frontend, port: {number: 80}}}}

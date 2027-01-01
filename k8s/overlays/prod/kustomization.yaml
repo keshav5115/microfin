@@ -1,0 +1,14 @@
+namespace: prod
+resources:
+  - ../../base
+replicas:
+  - {name: backend, count: 2}
+images:
+  - {name: microfin-registry:5000/microfin-backend, newTag: "7"}
+  - {name: microfin-registry:5000/microfin-frontend, newTag: "7"}
+patches:
+  - target: {kind: Ingress, name: microfin}
+    patch: |-
+      - op: add
+        path: /spec/rules/0/host
+        value: prod.localhost
