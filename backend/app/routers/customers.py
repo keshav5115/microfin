@@ -20,9 +20,11 @@ def find_or_404(db: Session, customer_id: int) -> Customer:
 def save(db: Session, customer: Customer) -> Customer:
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db.rollback()
-        raise HTTPException(409, "Phone number is already registered")
+        if getattr(error.orig, "sqlstate", None) == "23505":  # unique violation
+            raise HTTPException(409, "Phone number is already registered")
+        raise
     db.refresh(customer)
     return customer
 
